@@ -477,9 +477,22 @@ async function cleanupOldFont() {
   try { await caches.delete('ourtwo-font-v1'); } catch (e) { /* ignore */ }
   try { const m = await getDoc(dref('fonts', 'meta')); if (!m.exists()) return; const n = m.data().parts || 0; for (let i = 0; i < n; i++) await deleteDoc(dref('fonts', 'p' + i)); await deleteDoc(dref('fonts', 'meta')); } catch (e) { /* ignore */ }
 }
+/* 一次性：匯入 2026 年 12 月公司班表（從班表照片抄下來、老公核對過）。
+   寫進去後在那個月份記一個 imp202612，之後就不會再寫（之後手動改的班不會被蓋掉） */
+const DEC26 = {
+  him: 'B 休 休 A A A A B 休 A A A A 休 B B A 休 A A A B A A 休 A A A A A 休',
+  her: 'A A A 休 A A A A A A 休 A A A A A A 休 休 A A A A 休 休 A A A 休 A A',
+};
+let DEC26_DONE = false;
+function importDec26() {
+  if (DEC26_DONE) return; const cur = S.shifts['2026-12'] || {}; if (cur.imp202612) { DEC26_DONE = true; return; }
+  DEC26_DONE = true; const up = { imp202612: true };
+  for (const w of ['him', 'her']) { const t = DEC26[w].split(' '); if (t.length !== 31) return; up[w] = {}; t.forEach((c, i) => { up[w][pad2(i + 1)] = c; }); }
+  wr(setDoc(dref('shifts', '2026-12'), up, { merge: true }));
+}
 function startSync() {
   stopSync();
-  unsubs.push(onSnapshot(col('shifts'), snap => { const o = {}; snap.forEach(d => { o[d.id] = d.data(); }); S.shifts = o; rerender(); }, syncErr));
+  unsubs.push(onSnapshot(col('shifts'), snap => { const o = {}; snap.forEach(d => { o[d.id] = d.data(); }); S.shifts = o; if (!snap.metadata || !snap.metadata.fromCache) importDec26(); rerender(); }, syncErr));
   unsubs.push(listItems('events', 'events'));
   unsubs.push(listItems('memos', 'memos', () => S.memos.sort((a, b) => (b.ts || 0) - (a.ts || 0))));
   unsubs.push(listItems('notes', 'notes', () => S.notes.sort((a, b) => (b.ts || 0) - (a.ts || 0))));
@@ -3113,7 +3126,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', () => { naviga
    手機上 App 開著的時候網站更新了，正在跑的畫面還是舊程式（大西瓜曾因此一直玩不死）。
    這裡定時去看網站上的版本號，不一樣就在畫面上方跳出「有新版本，點一下更新」；
    在大西瓜裡，開始新的一局或「再來一局」前會自動換新。 */
-const APP_VER = 'v65';
+const APP_VER = 'v66';
 let STALE = false;
 async function chkUpdate() {
   try {
