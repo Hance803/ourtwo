@@ -3,7 +3,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/fireba
 import { getAuth, onAuthStateChanged, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager,
-  collection, doc, getDoc, getDocs, onSnapshot, setDoc, addDoc, updateDoc, deleteDoc, deleteField, query, orderBy, limit
+  collection, doc, getDoc, getDocFromServer, getDocs, onSnapshot, setDoc, addDoc, updateDoc, deleteDoc, deleteField, query, orderBy, limit
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -483,16 +483,21 @@ const DEC26 = {
   him: 'B 休 休 A A A A B 休 A A A A 休 B B A 休 A A A B A A 休 A A A A A 休',
   her: 'A A A 休 A A A A A A 休 A A A A A A 休 休 A A A A 休 休 A A A 休 A A',
 };
-let DEC26_DONE = false;
-function importDec26() {
-  if (DEC26_DONE) return; const cur = S.shifts['2026-12'] || {}; if (cur.imp202612) { DEC26_DONE = true; return; }
-  DEC26_DONE = true; const up = { imp202612: true };
-  for (const w of ['him', 'her']) { const t = DEC26[w].split(' '); if (t.length !== 31) return; up[w] = {}; t.forEach((c, i) => { up[w][pad2(i + 1)] = c; }); }
-  wr(setDoc(dref('shifts', '2026-12'), up, { merge: true }));
+/* 直接問伺服器（不看手機裡的快取）：還沒匯入過才寫。連不上就等下一次同步再試 */
+let DEC26_DONE = false, DEC26_BUSY = false;
+async function importDec26() {
+  if (DEC26_DONE || DEC26_BUSY) return; DEC26_BUSY = true;
+  try {
+    const s = await getDocFromServer(dref('shifts', '2026-12'));
+    if (s.exists() && s.data().imp202612) { DEC26_DONE = true; return; }
+    const up = { imp202612: true };
+    for (const w of ['him', 'her']) { const t = DEC26[w].split(' '); if (t.length !== 31) return; up[w] = {}; t.forEach((c, i) => { up[w][pad2(i + 1)] = c; }); }
+    await setDoc(dref('shifts', '2026-12'), up, { merge: true }); DEC26_DONE = true;
+  } catch (e) { /* 離線或還沒登入好：下次同步再試 */ } finally { DEC26_BUSY = false; }
 }
 function startSync() {
   stopSync();
-  unsubs.push(onSnapshot(col('shifts'), snap => { const o = {}; snap.forEach(d => { o[d.id] = d.data(); }); S.shifts = o; if (!snap.metadata || !snap.metadata.fromCache) importDec26(); rerender(); }, syncErr));
+  unsubs.push(onSnapshot(col('shifts'), snap => { const o = {}; snap.forEach(d => { o[d.id] = d.data(); }); S.shifts = o; importDec26(); rerender(); }, syncErr));
   unsubs.push(listItems('events', 'events'));
   unsubs.push(listItems('memos', 'memos', () => S.memos.sort((a, b) => (b.ts || 0) - (a.ts || 0))));
   unsubs.push(listItems('notes', 'notes', () => S.notes.sort((a, b) => (b.ts || 0) - (a.ts || 0))));
@@ -3126,7 +3131,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', () => { naviga
    手機上 App 開著的時候網站更新了，正在跑的畫面還是舊程式（大西瓜曾因此一直玩不死）。
    這裡定時去看網站上的版本號，不一樣就在畫面上方跳出「有新版本，點一下更新」；
    在大西瓜裡，開始新的一局或「再來一局」前會自動換新。 */
-const APP_VER = 'v66';
+const APP_VER = 'v67';
 let STALE = false;
 async function chkUpdate() {
   try {
